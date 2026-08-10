@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Langfuse + RAGAS Evaluation Harness
 
 A standalone harness for **testing** a RAG / multi-agent application you did
@@ -163,3 +164,7 @@ returns `{"answer": "...", "sources": [{"content": "..."}]}`, run
   generated `ground_truth` values are actually correct; low-quality
   ground truth produces low-quality scores regardless of your app's real
   accuracy.
+=======
+# ragas
+this is a test for ragas integration with langfuse
+>>>>>>> 85e373574a14904fad183dc711341a0dc46c98d7
