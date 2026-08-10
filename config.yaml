@@ -1,0 +1,65 @@
+# ============================================================
+# Adapter config: tells the harness how to call YOUR application
+# (the RAG + multi-agent system under test) and how to pull the
+# "answer" and "retrieved contexts" back out of its response.
+#
+# You do NOT need to write code for this - just edit the fields
+# below to match your app's real API contract.
+# ============================================================
+
+target_app:
+  # HTTP method + endpoint for asking a question
+  method: POST
+  url: "${TARGET_APP_BASE_URL}/api/query"     # env vars in ${...} are auto-expanded
+
+  headers:
+    Content-Type: "application/json"
+    Authorization: "Bearer ${TARGET_APP_API_KEY}"
+
+  # The request body sent to your app. "{query}" is replaced with the
+  # test question at runtime. Add any extra fields your app requires
+  # (session_id, agent_mode, top_k, etc.)
+  request_body:
+    question: "{query}"
+    # top_k: 5
+    # agent_mode: "auto"
+
+  # --- Response field mapping ---
+  # Dot-paths into the JSON response your app returns.
+  # Use "[]" to index into a list, e.g. "results[].text"
+  response_mapping:
+    answer_path: "answer"                     # e.g. "data.final_answer"
+    contexts_path: "sources[].content"         # e.g. "data.retrieved_chunks[].text"
+    # Optional: if your app exposes intermediate agent/tool trace, capture it
+    # so it can be attached to the Langfuse trace as metadata (not scored by RAGAS)
+    agent_trace_path: "agent_steps"            # set to null if not available
+
+  timeout_seconds: 60
+
+# --- RAGAS metrics to compute ---
+# Remove any you don't want. context_recall and answer_correctness
+# require ground_truth in your test set; the rest work without it.
+ragas_metrics:
+  - faithfulness
+  - answer_relevancy
+  - context_precision
+  - context_recall
+  - answer_correctness
+
+# --- Embeddings used locally (free, no API key) for metrics that need them
+# (answer_relevancy, answer_correctness / answer_similarity)
+local_embedding_model: "sentence-transformers/all-MiniLM-L6-v2"
+
+# --- Test set generation from your knowledge base ---
+testset:
+  num_questions: 20
+  chunk_size: 1000
+  chunk_overlap: 150
+  question_types: ["factual", "multi_hop", "reasoning"]
+
+# --- Langfuse reporting ---
+langfuse:
+  trace_name_prefix: "ragas-eval"
+  # Tags added to every trace created by this harness, useful for filtering
+  # in the Langfuse UI / dashboards
+  tags: ["ragas", "automated-eval"]

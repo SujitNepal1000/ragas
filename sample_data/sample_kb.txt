@@ -1,0 +1,22 @@
+Langfuse is an open-source LLM engineering platform used for tracing,
+evaluation, prompt management, and metrics for applications built on
+large language models. It supports tracing multi-step agent workflows,
+capturing nested spans for each tool call or retrieval step.
+
+RAGAS (Retrieval Augmented Generation Assessment) is a framework for
+evaluating RAG pipelines without needing human-labeled ground truth for
+every metric. Core metrics include faithfulness (does the answer stay
+grounded in the retrieved context), answer relevancy (does the answer
+address the question), context precision (are the retrieved chunks
+actually useful), and context recall (did retrieval find everything
+needed to answer correctly).
+
+OpenRouter is a unified API that routes requests to many different LLM
+providers through a single OpenAI-compatible endpoint. It offers several
+free-tier models that are useful for lightweight experimentation, such as
+using an LLM as a judge for automated evaluation pipelines.
+
+A multi-agent system typically decomposes a task across specialized
+agents - for example a retriever agent, a planner agent, and a
+synthesizer agent - coordinating through a shared state or message bus
+to produce a final answer.

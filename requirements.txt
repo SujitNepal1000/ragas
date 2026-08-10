@@ -1,0 +1,23 @@
+# --- Core eval stack ---
+ragas>=0.2.10
+datasets>=2.19.0
+langfuse>=2.53.0
+
+# --- LLM / embeddings (OpenRouter is OpenAI-API compatible) ---
+langchain>=0.3.0
+langchain-openai>=0.2.0
+langchain-community>=0.3.0
+sentence-transformers>=3.0.0   # local, free embeddings for RAGAS (answer_relevancy / answer_correctness)
+
+# --- Knowledge base loaders (mixed file types) ---
+pypdf>=4.2.0
+python-docx>=1.1.0
+pandas>=2.2.0
+unstructured>=0.15.0 ; python_version >= "3.9"
+
+# --- Utilities ---
+python-dotenv>=1.0.1
+pyyaml>=6.0.1
+tqdm>=4.66.0
+requests>=2.32.0
+tenacity>=8.3.0

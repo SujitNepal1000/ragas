@@ -1,0 +1,7 @@
+.env
+venv/
+__pycache__/
+*.pyc
+testset.json
+eval_results.csv
+.DS_Store
