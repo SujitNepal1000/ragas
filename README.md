@@ -165,6 +165,4 @@ returns `{"answer": "...", "sources": [{"content": "..."}]}`, run
   ground truth produces low-quality scores regardless of your app's real
   accuracy.
 =======
-# ragas
-this is a test for ragas integration with langfuse
->>>>>>> 85e373574a14904fad183dc711341a0dc46c98d7
+
