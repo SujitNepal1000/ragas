@@ -9,11 +9,16 @@ Usage:
     #    push results + scores to Langfuse
     python main.py run-eval --testset testset.json
 
+    # or run eval using Langfuse custom SDK experiment mode
+    python main.py run-experiment --testset testset.json
+
     # or do both in one go
     python main.py all --kb ./sample_data --num 20
 """
 import argparse
 import os
+import uuid
+from datetime import datetime
 
 from langfuse import Langfuse
 
@@ -93,6 +98,106 @@ def cmd_run_eval(args, cfg, testset=None):
     )
 
 
+def cmd_run_experiment(args, cfg):
+    require_env(
+        "OPENROUTER_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY",
+        "TARGET_APP_BASE_URL",
+    )
+    testset = load_testset(args.testset)
+    
+    # 1. Initialize AppClient
+    app_client = AppClient(cfg["target_app"])
+
+    # 2. Build RAGAS LLM & Embeddings Judge
+    ragas_llm, ragas_embeddings = build_ragas_judge(
+        openrouter_api_key=os.environ["OPENROUTER_API_KEY"],
+        judge_model=os.environ.get("OPENROUTER_JUDGE_MODEL", "meta-llama/llama-3.1-8b-instruct:free"),
+        base_url=os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+        local_embedding_model=cfg.get("local_embedding_model", "sentence-transformers/all-MiniLM-L6-v2"),
+    )
+
+    # 3. Define the experiment task function
+    def experiment_task(input_data):
+        try:
+            answer, contexts, agent_trace, latency = app_client.ask(input_data)
+            return {
+                "answer": answer,
+                "contexts": contexts,
+                "agent_trace": agent_trace,
+                "latency_seconds": latency
+            }
+        except Exception as e:
+            print(f"[experiment_task] ERROR: {e}")
+            return {"answer": "", "contexts": [], "agent_trace": None, "latency_seconds": 0.0}
+
+    # 4. Prepare experiment evaluators mapping to the EvaluationContext / EvaluationResult signature
+    from src.langfuse_evaluators import evaluate_ragas_metrics, EvaluationContext, Observation
+
+    def ragas_evaluator(run_input, run_output):
+        obs = Observation(
+            input=run_input,
+            output=run_output.get("answer", ""),
+            metadata={
+                "contexts": run_output.get("contexts", []),
+                "ground_truth": next(
+                    (
+                        item.get("ground_truth") or item.get("reference", "")
+                        for item in testset
+                        if (item.get("question") or item.get("user_input")) == run_input
+                    ),
+                    ""
+                )
+            }
+        )
+        ctx = EvaluationContext(observation=obs)
+        res = evaluate_ragas_metrics(ctx, cfg["ragas_metrics"], ragas_llm, ragas_embeddings)
+        return [
+            {
+                "name": score.name,
+                "value": score.value,
+                "comment": score.comment
+            } for score in res.scores
+        ]
+
+    # 5. Initialize Langfuse Client and run experiment
+    langfuse_client = Langfuse(
+        public_key=os.environ["LANGFUSE_PUBLIC_KEY"],
+        secret_key=os.environ["LANGFUSE_SECRET_KEY"],
+        host=os.environ.get("LANGFUSE_HOST", "https://cloud.langfuse.com"),
+    )
+
+    data = [
+        {
+            "input": item.get("question") or item.get("user_input", ""),
+            "expected_output": item.get("ground_truth") or item.get("reference", "")
+        }
+        for item in testset
+    ]
+
+    print(f"\n[run-experiment] Running experiment with {len(data)} test items...")
+    
+    run_id = f"run-exp-{datetime.utcnow().strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:6]}"
+    
+    for i, item in enumerate(data):
+        question = item["input"]
+        trace_id = langfuse_client.create_trace_id()
+        
+        output = experiment_task(question)
+        
+        eval_scores = ragas_evaluator(question, output)
+        for s in eval_scores:
+            langfuse_client.create_score(
+                trace_id=trace_id,
+                name=s["name"],
+                value=s["value"],
+                comment=s["comment"]
+            )
+            print(f" -> Question {i+1}: {s['name']} = {s['value']:.4f}")
+            
+    langfuse_client.flush()
+    print(f"[run-experiment] Finished experiment execution. Traces tagged with: {run_id}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Langfuse + RAGAS evaluation harness")
     parser.add_argument("--config", default="config.yaml")
@@ -112,6 +217,9 @@ def main():
     p3.add_argument("--out", default="testset.json")
     p3.add_argument("--num", type=int, default=None)
 
+    p4 = sub.add_parser("run-experiment", help="Run eval as a Langfuse SDK experiment")
+    p4.add_argument("--testset", default="testset.json")
+
     args = parser.parse_args()
     cfg = load_config(args.config, args.env)
 
@@ -119,6 +227,8 @@ def main():
         cmd_generate_testset(args, cfg)
     elif args.command == "run-eval":
         cmd_run_eval(args, cfg)
+    elif args.command == "run-experiment":
+        cmd_run_experiment(args, cfg)
     elif args.command == "all":
         testset = cmd_generate_testset(args, cfg)
         args.testset = args.out

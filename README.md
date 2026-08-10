@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Langfuse + RAGAS Evaluation Harness
 
 A standalone harness for **testing** a RAG / multi-agent application you did
@@ -23,7 +22,7 @@ your KB files ──▶ generate-testset ──▶ testset.json
 
 ```
 langfuse-ragas-eval/
-├── main.py                  # CLI entrypoint
+├── main.py                  # CLI entrypoint (with standard eval and run-experiment)
 ├── config.yaml               # <-- edit this to match YOUR app's API
 ├── .env.example               # <-- copy to .env and fill in secrets
 ├── requirements.txt
@@ -35,7 +34,8 @@ langfuse-ragas-eval/
     ├── app_client.py            # generic adapter that calls YOUR app
     ├── ragas_judge.py            # OpenRouter judge LLM + local embeddings for RAGAS
     ├── evaluator.py               # runs app over testset, scores with RAGAS
-    └── langfuse_reporter.py        # pushes traces + scores to Langfuse
+    ├── langfuse_reporter.py        # pushes traces + scores to Langfuse
+    └── langfuse_evaluators.py      # SDK custom evaluators (EvaluationContext pattern)
 ```
 
 Nothing here builds a RAG pipeline or agents — `app_client.py` is a thin,
@@ -54,8 +54,8 @@ pip install -r requirements.txt
 
 ### 2. Get your keys
 - **OpenRouter** (free judge model): https://openrouter.ai/keys — then pick
-  any `:free` model from https://openrouter.ai/models?max_price=0
-  (e.g. `meta-llama/llama-3.1-8b-instruct:free`).
+  any active `:free` model from https://openrouter.ai/models?max_price=0
+  (e.g. `meta-llama/llama-3.1-8b-instruct:free` or `nvidia/nemotron-3-super-120b-a12b:free`).
 - **Langfuse Cloud**: create/open a project at https://cloud.langfuse.com →
   Settings → API Keys → copy the public + secret key.
 - **Your target app's** API key/token (whatever it already uses).
@@ -64,8 +64,10 @@ pip install -r requirements.txt
 ```bash
 cp .env.example .env
 # edit .env and fill in OPENROUTER_API_KEY, LANGFUSE_PUBLIC_KEY,
-# LANGFUSE_SECRET_KEY, TARGET_APP_BASE_URL, TARGET_APP_API_KEY
+# LANGFUSE_SECRET_KEY, LANGFUSE_HOST, TARGET_APP_BASE_URL, TARGET_APP_API_KEY
 ```
+> [!IMPORTANT]
+> If your Langfuse project is in the US region, set `LANGFUSE_HOST=https://us.cloud.langfuse.com`. If in EU region, set `LANGFUSE_HOST=https://eu.cloud.langfuse.com`.
 
 ### 4. Point the harness at your app's real API
 Open `config.yaml` → `target_app:` and edit:
@@ -99,70 +101,26 @@ before running a full eval — swap in your own hand-written questions here too
 if you prefer.
 
 ### 7. Run the evaluation
+
+You can run standard evaluation:
 ```bash
 python main.py run-eval --testset testset.json
 ```
-For each question this:
-1. Calls your app (`app_client.py`) and captures its answer + retrieved contexts
-2. Scores the pair with RAGAS: `faithfulness`, `answer_relevancy`,
-   `context_precision`, `context_recall`, `answer_correctness` (edit the list
-   in `config.yaml` → `ragas_metrics`)
-3. Writes `eval_results.csv` (per-question scores) locally
-4. Creates one Langfuse trace per question (input/output/contexts/latency)
-   and attaches each RAGAS metric as a Langfuse **score**, plus a summary
-   trace with the averages
 
-Or do steps 6+7 in one command:
+Or run evaluation matching the **Langfuse SDK custom evaluator** pattern (using the new `EvaluationContext` signature):
 ```bash
-python main.py all --kb ./my_kb --num 20
+python main.py run-experiment --testset testset.json
 ```
 
 ### 8. Review results in Langfuse
 Open your project at https://cloud.langfuse.com → **Traces**, filter by tag
 `ragas-eval` (or your custom `trace_name_prefix`/`tags` from `config.yaml`).
-Each trace shows the question/answer/contexts and its RAGAS scores; use
-Langfuse's **Scores** dashboard to trend metrics over multiple eval runs
-(each run gets a unique `run-<timestamp>-<id>` tag for grouping).
+Each trace shows the question/answer/contexts and its RAGAS scores.
 
 ---
 
-## Metric reference (what each RAGAS score means)
+## SDK Custom Evaluators (`src/langfuse_evaluators.py`)
 
-| Metric | Needs ground truth? | What it measures |
-|---|---|---|
-| `faithfulness` | No | Is the answer factually grounded in the retrieved contexts (no hallucination)? |
-| `answer_relevancy` | No | Does the answer actually address the question asked? |
-| `context_precision` | No | Are the retrieved chunks relevant / not noisy? |
-| `context_recall` | Yes | Did retrieval surface everything needed to answer correctly? |
-| `answer_correctness` | Yes | How factually correct is the answer vs. the ground truth? |
-
-Remove `context_recall` / `answer_correctness` from `config.yaml` if you don't
-want to generate/maintain ground-truth answers.
-
-## Notes on the multi-agent side
-Since the app under test is a black box here, this harness treats it as
-"question in → final answer + contexts out." If your app already sends its
-own agent-level spans to the **same Langfuse project**, you can extend
-`langfuse_reporter.py` to attach RAGAS scores to those existing traces
-instead of creating new ones (via `langfuse_client.trace(id=<existing_trace_id>)`)
-— useful once you want per-agent-step evaluation rather than end-to-end only.
-
-## Smoke test (no real app needed)
-Want to confirm the harness itself works before wiring up your real app?
-Point `config.yaml`'s `target_app.url` at any local echo/mock server that
-returns `{"answer": "...", "sources": [{"content": "..."}]}`, run
-`python main.py generate-testset --kb ./sample_data --num 4`, then
-`python main.py run-eval`.
-
-## Troubleshooting
-- **RAGAS metric errors / NaNs** — usually the judge model rate-limited or
-  returned unparseable output; free OpenRouter models can be flaky under
-  load. Re-run, or switch `OPENROUTER_JUDGE_MODEL` to another `:free` model.
-- **Embeddings download slow on first run** — `sentence-transformers`
-  downloads the local embedding model (~80MB) once and caches it.
-- **`context_recall`/`answer_correctness` look off** — check that your
-  generated `ground_truth` values are actually correct; low-quality
-  ground truth produces low-quality scores regardless of your app's real
-  accuracy.
-=======
-
+This integration provides the `EvaluationContext`, `EvaluationResult`, and `Score` structures to run evaluations natively:
+- Code copy-pasteable directly as custom code evaluators inside the Langfuse Cloud console UI.
+- Local custom evaluator hooks execution inside experiments.
